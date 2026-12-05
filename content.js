@@ -15,74 +15,229 @@ window.addEventListener("message", function(event) {
     }
 });
 
-// 3. 显示按钮
+const KNOWN_DOC_EXT_RE = /(\.(?:pdf|pptx?|docx?|xlsx?|wps|et|dps|rtf|odp|odt|ods|key|pages|numbers|txt|zip|rar|7z))$/i;
+
+function registerRulesWithBackground(options) {
+    if (!options || options.length === 0) {
+        return;
+    }
+    try {
+        chrome.runtime.sendMessage({
+            type: 'REGISTER_DOWNLOAD_RULES',
+            items: options.map(({ url, filename }) => ({ url, filename })),
+            referer: `${window.location.origin}/`
+        }, () => {
+            if (chrome.runtime.lastError) {
+                console.warn('注册下载规则失败:', chrome.runtime.lastError.message);
+            }
+        });
+    } catch (error) {
+        console.warn('注册下载规则异常:', error);
+    }
+}
+
+// 3. 显示悬浮下载卡片
 function showDownloadButton(fileData) {
-    const displayName = normalizeFilename(fileData.filename, fileData.url);
-    const existBtn = document.getElementById('cx-pdf-download-btn');
-    if (existBtn) {
-        existBtn.onclick = () => downloadFile(fileData.url, displayName);
-        existBtn.innerText = displayName;
+    const { title, options } = buildDownloadOptions(fileData || {});
+    if (options.length === 0) {
         return;
     }
 
-    const btn = document.createElement('div');
-    btn.id = 'cx-pdf-download-btn';
-    btn.innerText = displayName;
-    btn.title = "点击直接下载课件";
-    
-    Object.assign(btn.style, {
-        position: 'fixed',
-        top: '100px',
-        right: '20px',
-        zIndex: '999999',
-        backgroundColor: '#4CAF50',
-        color: 'white',
-        padding: '12px 20px',
-        borderRadius: '5px',
-        boxShadow: '0 4px 12px rgba(0,0,0,0.2)',
-        cursor: 'pointer',
-        fontWeight: 'bold',
-        fontSize: '14px',
-        transition: 'all 0.3s',
-        maxWidth: 'min(560px, calc(100vw - 40px))',
-        lineHeight: '1.5',
+    registerRulesWithBackground(options);
+
+    let panel = document.getElementById('cx-pdf-download-panel');
+    if (!panel) {
+        panel = document.createElement('div');
+        panel.id = 'cx-pdf-download-panel';
+        Object.assign(panel.style, {
+            position: 'fixed',
+            top: '100px',
+            right: '20px',
+            zIndex: '999999',
+            backgroundColor: 'rgba(255, 255, 255, 0.96)',
+            color: '#1f2937',
+            padding: '12px 14px',
+            borderRadius: '8px',
+            boxShadow: '0 6px 20px rgba(0, 0, 0, 0.18)',
+            border: '1px solid rgba(0, 0, 0, 0.08)',
+            fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
+            maxWidth: 'min(420px, calc(100vw - 40px))',
+            minWidth: '220px'
+        });
+        document.body.appendChild(panel);
+    }
+
+    panel.innerHTML = '';
+
+    const titleEl = document.createElement('div');
+    titleEl.innerText = title;
+    titleEl.title = title;
+    Object.assign(titleEl.style, {
+        fontSize: '13px',
+        fontWeight: '600',
+        color: '#111827',
+        marginBottom: '10px',
+        lineHeight: '1.4',
         whiteSpace: 'normal',
         overflowWrap: 'anywhere',
         wordBreak: 'break-word'
     });
+    panel.appendChild(titleEl);
 
-    btn.onmouseenter = () => { btn.style.backgroundColor = '#45a049'; btn.style.transform = 'scale(1.05)'; };
-    btn.onmouseleave = () => { btn.style.backgroundColor = '#4CAF50'; btn.style.transform = 'scale(1)'; };
+    const btnRow = document.createElement('div');
+    Object.assign(btnRow.style, {
+        display: 'flex',
+        flexWrap: 'wrap',
+        gap: '8px'
+    });
 
-    btn.onclick = function() {
-        downloadFile(fileData.url, displayName);
-    };
+    for (const option of options) {
+        btnRow.appendChild(createOptionLink(option, options));
+    }
 
-    document.body.appendChild(btn);
+    panel.appendChild(btnRow);
 }
 
-function downloadFile(url, filename) {
-    chrome.runtime.sendMessage({
-        type: 'CX_DOWNLOAD_FILE',
-        data: { url, filename }
-    }, (response) => {
-        if (chrome.runtime.lastError) {
-            console.error('下载请求发送失败:', chrome.runtime.lastError.message);
-            return;
-        }
-        if (!response || !response.ok) {
-            console.error('下载失败:', response && response.error ? response.error : '未知错误');
-        }
+function createOptionLink(option, allOptions) {
+    const isPrimary = option.variant === 'primary';
+    const baseBg = isPrimary ? '#1976D2' : '#4CAF50';
+    const hoverBg = isPrimary ? '#1565C0' : '#45a049';
+
+    const link = document.createElement('a');
+    link.href = option.url;
+    link.download = option.filename;
+    link.referrerPolicy = 'origin';
+    link.dataset.optionKey = option.key;
+    link.innerText = option.label;
+    link.title = `点击下载：${option.filename}`;
+
+    Object.assign(link.style, {
+        flex: '1 1 auto',
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        boxSizing: 'border-box',
+        textDecoration: 'none',
+        border: 'none',
+        borderRadius: '5px',
+        padding: '9px 14px',
+        backgroundColor: baseBg,
+        color: '#ffffff',
+        fontSize: '13px',
+        fontWeight: '600',
+        lineHeight: '1.3',
+        cursor: 'pointer',
+        transition: 'background-color 0.2s, transform 0.2s',
+        whiteSpace: 'nowrap'
     });
+
+    link.onmouseenter = () => {
+        link.style.backgroundColor = hoverBg;
+        link.style.transform = 'translateY(-1px)';
+        registerRulesWithBackground(allOptions);
+    };
+    link.onmouseleave = () => {
+        link.style.backgroundColor = baseBg;
+        link.style.transform = 'translateY(0)';
+    };
+
+    return link;
+}
+
+function upgradeDownloadUrl(url) {
+    if (!url) {
+        return '';
+    }
+    return String(url).replace(/^http:\/\/([^/]*(?:cldisk\.com|chaoxing\.com))(\/|$)/i, 'https://$1$2');
+}
+
+function buildDownloadOptions(fileData) {
+    const pdfUrl = upgradeDownloadUrl(fileData.pdfUrl || fileData.url || '');
+    const downloadUrl = upgradeDownloadUrl(fileData.downloadUrl || '');
+    const cleanOriginal = sanitizeBaseName(decodeSafe(fileData.filename));
+    const originalExt = extractExtFromName(cleanOriginal);
+
+    let baseTitle = originalExt
+        ? cleanOriginal.slice(0, -originalExt.length).replace(/[.\s]+$/g, '')
+        : cleanOriginal;
+
+    if (!baseTitle) {
+        const urlName = sanitizeBaseName(decodeSafe(extractNameFromUrl(pdfUrl || downloadUrl)));
+        const urlExt = extractExtFromName(urlName);
+        baseTitle = (urlExt ? urlName.slice(0, -urlExt.length) : urlName).replace(/[.\s]+$/g, '') || 'course_ware';
+    }
+
+    const options = [];
+
+    if (downloadUrl && originalExt !== '.pdf') {
+        options.push({
+            key: 'original',
+            label: originalExt ? `下载原文件 (${originalExt})` : '下载原文件',
+            url: downloadUrl,
+            filename: originalExt ? `${baseTitle}${originalExt}` : baseTitle,
+            variant: 'primary'
+        });
+    }
+
+    if (pdfUrl) {
+        options.push({
+            key: 'pdf',
+            label: '下载 PDF (.pdf)',
+            url: pdfUrl,
+            filename: normalizeFilename(fileData.filename, pdfUrl),
+            variant: 'pdf'
+        });
+    } else if (downloadUrl && originalExt === '.pdf') {
+        options.push({
+            key: 'pdf',
+            label: '下载 PDF (.pdf)',
+            url: downloadUrl,
+            filename: `${baseTitle}.pdf`,
+            variant: 'pdf'
+        });
+    }
+
+    return { title: baseTitle, options };
+}
+
+function sanitizeBaseName(rawName) {
+    if (!rawName) {
+        return '';
+    }
+    return String(rawName)
+        .replace(/[<>:"/\\|?*\x00-\x1f]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[.\s]+|[.\s]+$/g, '');
+}
+
+function extractExtFromName(name) {
+    if (!name) {
+        return '';
+    }
+    const match = String(name).match(KNOWN_DOC_EXT_RE);
+    return match ? match[1].toLowerCase() : '';
 }
 
 function normalizeFilename(filename, url) {
-    const decoded = decodeSafe(filename) || decodeSafe(extractNameFromUrl(url)) || 'course_ware.pdf';
-    const cleaned = decoded.replace(/[<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (/\.[a-z0-9]{2,8}$/i.test(cleaned)) {
-        return cleaned;
+    const targetExt = extractExtFromUrl(url) || '.pdf';
+    const decoded = decodeSafe(filename) || decodeSafe(extractNameFromUrl(url));
+    const cleaned = sanitizeBaseName(decoded);
+
+    let baseName = cleaned;
+    if (baseName.toLowerCase().endsWith(targetExt.toLowerCase())) {
+        baseName = baseName.slice(0, -targetExt.length);
+    } else {
+        baseName = baseName.replace(/\.(pdf|pptx?|docx?|xlsx?|wps|et|dps|rtf|odp|odt|ods|key|pages|numbers)$/i, '');
     }
-    return `${cleaned || 'course_ware'}.pdf`;
+    baseName = baseName.replace(/[.\s]+$/g, '');
+
+    return `${baseName || 'course_ware'}${targetExt}`;
+}
+
+function extractExtFromUrl(url) {
+    const lastSegment = extractNameFromUrl(url);
+    const match = lastSegment.match(/(\.[a-z0-9]{2,8})$/i);
+    return match ? match[1].toLowerCase() : '';
 }
 
 function extractNameFromUrl(url) {

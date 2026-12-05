@@ -37,12 +37,17 @@
     };
 
     function checkAndNotify(json, type) {
-        if (json && json.pdf) {
-            console.log(`[嗅探成功-${type}] 发现 PDF:`, json.filename);
+        if (json && (json.pdf || json.download)) {
+            console.log(`[嗅探成功-${type}] 发现课件:`, json.filename, {
+                pdf: json.pdf,
+                download: json.download
+            });
             window.postMessage({
                 type: "CX_PDF_FOUND",
                 data: {
-                    url: json.pdf,
+                    url: json.pdf || "",
+                    pdfUrl: json.pdf || "",
+                    downloadUrl: json.download || "",
                     filename: json.filename || "course_ware.pdf"
                 }
             }, "*");
