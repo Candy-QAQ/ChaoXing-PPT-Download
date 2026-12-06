@@ -1,10 +1,8 @@
 const REFERER_RULE_ID = 1;
 const DISPOSITION_RULE_MIN = 10;
 const DISPOSITION_RULE_MAX = 59;
-const MAX_URL_MAP_SIZE = 100;
 
 const refererDomains = new Set(['cldisk.com', 'chaoxing.com']);
-const urlFilenameMap = new Map();
 
 function sanitizeFilename(filename) {
     const cleaned = String(filename || '')
@@ -34,17 +32,6 @@ function getUrlPrefix(rawUrl) {
     }
 }
 
-function setUrlFilename(prefix, safeName) {
-    if (urlFilenameMap.has(prefix)) {
-        urlFilenameMap.delete(prefix);
-    }
-    urlFilenameMap.set(prefix, safeName);
-    while (urlFilenameMap.size > MAX_URL_MAP_SIZE) {
-        const oldestKey = urlFilenameMap.keys().next().value;
-        urlFilenameMap.delete(oldestKey);
-    }
-}
-
 async function registerDownloadRules(items, referer) {
     const targetReferer = (typeof referer === 'string' && /^https?:\/\//i.test(referer))
         ? referer
@@ -66,13 +53,6 @@ async function registerDownloadRules(items, referer) {
     }
 
     if (!chrome.declarativeNetRequest || typeof chrome.declarativeNetRequest.updateSessionRules !== 'function') {
-        for (const item of list) {
-            if (!item || !item.url) continue;
-            const prefix = getUrlPrefix(item.url);
-            if (prefix) {
-                setUrlFilename(prefix, sanitizeFilename(item.filename));
-            }
-        }
         return;
     }
 
@@ -144,7 +124,6 @@ async function registerDownloadRules(items, referer) {
         }
 
         const safeName = sanitizeFilename(item.filename);
-        setUrlFilename(prefix, safeName);
 
         if (!/[*^|]/.test(prefix)) {
             const urlFilter = `|${prefix}`;
@@ -193,17 +172,4 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         });
 
     return true;
-});
-
-chrome.downloads.onDeterminingFilename.addListener((downloadItem, suggest) => {
-    const prefix = getUrlPrefix(downloadItem.finalUrl || downloadItem.url);
-    if (!prefix || !urlFilenameMap.has(prefix)) {
-        return undefined;
-    }
-
-    suggest({
-        filename: urlFilenameMap.get(prefix),
-        conflictAction: 'uniquify'
-    });
-    return undefined;
 });
