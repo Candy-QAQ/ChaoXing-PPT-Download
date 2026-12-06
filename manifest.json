@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "超星课件PDF嗅探下载器",
-  "version": "0.3",
+  "version": "0.3.1",
   "description": "嗅探超星/学习通网页中的课件数据包，支持原格式（PPTX/DOCX等）与PDF下载并保留原始文件名。",
   "permissions": [
     "scripting",
